@@ -339,7 +339,7 @@ function sourceCardHtml(row){
   return `<article class="source-card" data-id="${esc(row.id)}">
     <span class="badge ${esc(row.language)}">${languageNames[row.language]}</span>
     <h3>${esc(row.name)}${row.half==='right'?'（右半）':''}</h3>
-    <p class="number">${esc(row.setCode)} · ${esc(row.number)}</p>${feature}
+    <p class="number">${esc(row.setCode||row.setName)} · ${esc(numberText(row))}</p>${feature}
     <p class="set">${esc(row.artist)}</p>
     <p class="source-note">僅附來源 · 未收錄圖片<br>加工待核</p>${caveat}
     <button type="button" class="inspect" data-source-card="${esc(row.id)}" aria-haspopup="dialog">查看資料與來源</button>
@@ -356,8 +356,8 @@ function openSourceRecord(event){
     `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a></li>`).join('');
   document.getElementById('source-title').textContent=row.name+(row.half==='right'?'（右半）':'');
   document.getElementById('source-content').innerHTML=`
-    <p>${languageNames[row.language]} · ${esc(row.setCode)} ${esc(row.number)}</p>
-    <p class="muted">${row.setName!==row.setCode?esc(row.setName)+' · ':''}繪師 ${esc(row.artist)}</p>
+    <p>${languageNames[row.language]} · ${esc(row.setCode||row.setName)} ${esc(numberText(row))}</p>
+    <p class="muted">${row.setCode&&row.setName!==row.setCode?esc(row.setName)+' · ':''}繪師 ${esc(row.artist)}</p>
     ${row.featuredName?'<p class="feature">插畫客串 · '+esc(row.featuredName)+'</p>':''}
     <p>${esc(row.identityNote)}</p>
     ${row.caveat?'<p class="issue-summary">'+esc(row.caveat)+'</p>':''}
@@ -445,6 +445,20 @@ if(pendingDataNode){
     setDialogImage('pending-image',row.localImage,pendingImageAlt(row,caption));
     document.getElementById('pending-observation').textContent=row.observation||row.issue;
     document.getElementById('pending-source').href=row.sourceUrl;
+    let evidence=document.getElementById('pending-extra-evidence');
+    if(!evidence){
+      evidence=document.createElement('ul');evidence.id='pending-extra-evidence';
+      document.getElementById('pending-observation').after(evidence);
+    }
+    evidence.replaceChildren();
+    for(const [label,url] of row.additionalEvidence||[]){
+      if(!url.startsWith('https://'))continue;
+      const li=document.createElement('li'),a=document.createElement('a');
+      a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=label+' ↗';
+      li.append(a);evidence.append(li);
+    }
+    evidence.hidden=!evidence.childElementCount;
+
     dialog.querySelector('details').open=false;dialog.showModal();
   });
   document.getElementById('close-pending').addEventListener('click',()=>dialog.close());
