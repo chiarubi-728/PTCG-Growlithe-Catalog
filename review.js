@@ -29,7 +29,7 @@ function matchesFinish(row){
 const collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 const languageNames={ja:'日文','zh-tw':'繁中',en:'英文','zh-hans':'簡中'};
 const sourceNames={official_ja:'日本官方',official_tw:'繁中官方',tcgcollector:'TCG Collector','early-reviewed':'早期卡面核對','finish-reviewed':'加工卡面核對','print-reviewed':'印刷版本核對','variant-reviewed':'版本卡面核對'};
-const els=Object.fromEntries(['sort','language','species','year-status','scope','query','results','count','empty','sort-note','detail','detail-image','bottom-crop'].map(id=>[id,document.getElementById(id)]));
+const els=Object.fromEntries(['sort','language','species','year-status','scope','query','results','count','empty','sort-note','detail','bottom-crop'].map(id=>[id,document.getElementById(id)]));
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byId=new Map(catalog.cards.map(row=>[row.id,row]));
 const groupById=new Map(catalog.groups.map(group=>[group.id,group]));
@@ -76,7 +76,7 @@ function baselineYearText(row){const y=row.printedYear;if(y.status==='confirmed'
 function yearText(row){return baselineYearText(row)+(imageUpdate(row)?'〔舊圖紀錄；新圖年份尚未回填〕':'');}
 function cardHtml(row){
   const variant=variantStatusText(row)||(row.source==='early-reviewed'?(row.editionMark==='absent'?'無初版標記':'版本尚待核對'):'');
-  return `<article data-id="${esc(row.id)}"><button class="art" data-inspect="${esc(row.id)}" aria-label="看圖 ${esc(row.name)} ${esc(numberText(row))}"><img loading="lazy" src="${esc(displayImage(row).localImage)}" alt="${esc(row.name)} ${esc(row.setCode)} ${esc(numberText(row))}"><span class="failed" hidden>圖片未能載入</span></button><span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode||row.setName)}</p><p class="number">${esc(numberText(row))}</p>${variant?`<p class="variant">${esc(variant)}</p>`:''}<button class="inspect" data-inspect="${esc(row.id)}">查看卡片</button></article>`;
+  return `<article data-id="${esc(row.id)}"><button class="art" data-inspect="${esc(row.id)}" aria-label="看圖 ${esc(row.name)} ${esc(numberText(row))}"><img loading="lazy" src="${esc(displayImage(row).localImage)}" alt="${esc(row.name)} ${esc(row.setCode)} ${esc(numberText(row))}"></button><span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode||row.setName)}</p><p class="number">${esc(numberText(row))}</p>${variant?`<p class="variant">${esc(variant)}</p>`:''}<button class="inspect" data-inspect="${esc(row.id)}">查看卡片</button></article>`;
 }
 // Both views search the same aliases. Keep the original spelling for partial name searches.
 const speciesNames={
@@ -178,13 +178,105 @@ let composing=false;els.query.addEventListener('compositionstart',()=>{composing
 for(const name of ['sort','language','species','year-status','scope'])els[name].addEventListener('change',render);
 modernFilter?.addEventListener('change',render);
 document.getElementById('reset').addEventListener('click',()=>{els.sort.value='artwork';for(const name of ['language','species','year-status','scope'])els[name].value='all';if(modernFilter)modernFilter.value='all';els.query.value='';render();});
-let inspectionId=null;
-function drawBottom(){const img=els['detail-image'];if(!img.naturalWidth)return;const canvas=els['bottom-crop'],ctx=canvas.getContext('2d');const y=Math.floor(img.naturalHeight*.82),h=img.naturalHeight-y;canvas.width=img.naturalWidth*3;canvas.height=h*3;ctx.drawImage(img,0,y,img.naturalWidth,h,0,0,canvas.width,canvas.height);}
-els['detail-image'].addEventListener('load',drawBottom);
-els.results.addEventListener('click',event=>{const button=event.target.closest('[data-inspect]');if(!button)return;const row=byId.get(button.dataset.inspect);inspectionId=row.id;document.getElementById('detail-records').open=false;document.getElementById('detail-title').textContent=row.name;document.getElementById('detail-meta').textContent=[languageNames[row.language],row.setCode||row.setName,numberText(row),variantStatusText(row)].filter(Boolean).join(' · ');document.getElementById('detail-year').textContent=yearText(row);document.getElementById('detail-release').textContent=`系列發售年：${row.releaseYear||'未知'}（來源的系列日期，不代替底部年份）`;document.getElementById('detail-evidence').innerHTML=imageUpdateHtml(row)+evidenceHtml(row);document.getElementById('ocr-text').textContent=(imageUpdate(row)?'以下是舊圖的 OCR，並非目前新主圖的辨識結果。\n':'')+(row.printedYear.rawText||'未辨識出文字');document.getElementById('source-link').href=row.sourceUrl;document.getElementById('original-image').href=displayImage(row).localImage;els['bottom-crop'].getContext('2d').clearRect(0,0,els['bottom-crop'].width,els['bottom-crop'].height);els['detail-image'].src=displayImage(row).localImage;els['detail-image'].alt=row.name+' '+numberText(row);els.detail.showModal();if(els['detail-image'].complete)drawBottom();});
+// Each attempt owns a fresh image. A detached image cannot deliver a late
+// load/error to the document's capture listeners, even for an identical URL.
+function replaceImage(old,alt){
+  const img=new Image();
+  if(old.id)img.id=old.id;
+  img.alt=alt;
+  img.hidden=true;
+  old.replaceWith(img);
+  return img;
+}
+
+function updateCrop(img){
+  const canvas=els['bottom-crop'];
+  canvas.hidden=canvas.previousElementSibling.hidden=!img;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!img)return;
+  const y=Math.floor(img.naturalHeight*.82),h=img.naturalHeight-y;
+  canvas.width=img.naturalWidth*3;
+  canvas.height=h*3;
+  ctx.drawImage(img,0,y,img.naturalWidth,h,0,0,canvas.width,canvas.height);
+}
+
+function setDialogImage(id,src,alt=''){
+  const old=document.getElementById(id);
+  if(id==='detail-image')updateCrop(null);
+  if(old.nextElementSibling?.matches('.failed'))old.nextElementSibling.remove();
+  const img=replaceImage(old,src?alt:'');
+  if(src)img.src=src;
+}
+
+function retryImage(event){
+  const button=event.currentTarget;
+  if(button.getAttribute('aria-disabled')==='true')return;
+  const panel=button.parentElement,host=panel.previousElementSibling;
+  const old=host.matches('img')?host:host.querySelector('img');
+  const src=old.getAttribute('src');
+  if(!src)return;
+  button.setAttribute('aria-disabled','true');
+  panel.querySelector('[role="status"]').textContent='圖片載入中…';
+  const img=replaceImage(old,old.alt);
+  // Issue one request in a new task. Closing or re-rendering cancels the intent.
+  setTimeout(()=>{
+    const dialog=img.closest('dialog');
+    if(img.isConnected&&(!dialog||dialog.open))img.src=src;
+  },0);
+}
+
+function imageResult(event){
+  const img=event.target;
+  if(!img.matches?.('.art > img, #detail-image, #pending-image')||!img.getAttribute('src'))return;
+  const dialog=img.closest('dialog');
+  if(dialog&&!dialog.open)return;
+  const host=dialog?img:img.parentElement;
+  const loaded=event.type==='load'&&img.naturalWidth>0;
+  if(img.id==='detail-image')updateCrop(loaded?img:null);
+  let panel=host.nextElementSibling;
+  if(!panel?.matches('.failed'))panel=null;
+  const focused=host===document.activeElement||panel?.contains(document.activeElement);
+  host.hidden=img.hidden=!loaded;
+  if(loaded){
+    panel?.remove();
+    if(focused){
+      if(dialog)img.tabIndex=-1;
+      host.focus({preventScroll:true});
+    }
+    return;
+  }
+
+  if(!panel){
+    panel=document.createElement('div');
+    panel.className='failed';
+    panel.innerHTML='<span role="status"></span><button type="button" class="retry-image">重試載入</button>';
+    const retry=panel.querySelector('button');
+    retry.setAttribute('aria-label','重試載入 '+img.alt);
+    retry.addEventListener('click',retryImage);
+    host.after(panel);
+  }
+  panel.querySelector('[role="status"]').textContent='圖片未能載入';
+  const retry=panel.querySelector('button');
+  retry.removeAttribute('aria-disabled');
+  if(focused)retry.focus({preventScroll:true});
+}
+document.addEventListener('error',imageResult,true);
+document.addEventListener('load',imageResult,true);
+
+function closeImageView(dialog,id,opener){
+  // A queued close event can arrive after the next card has already opened.
+  if(dialog.open)return;
+  setDialogImage(id,null);
+  if(opener?.isConnected){
+    (opener.hidden?opener.parentElement.querySelector('.inspect'):opener)?.focus();
+  }
+}
+
+let inspectionButton=null;
+els.results.addEventListener('click',event=>{const button=event.target.closest('[data-inspect]');if(!button)return;const row=byId.get(button.dataset.inspect);inspectionButton=button;document.getElementById('detail-records').open=false;document.getElementById('detail-title').textContent=row.name;document.getElementById('detail-meta').textContent=[languageNames[row.language],row.setCode||row.setName,numberText(row),variantStatusText(row)].filter(Boolean).join(' · ');document.getElementById('detail-year').textContent=yearText(row);document.getElementById('detail-release').textContent=`系列發售年：${row.releaseYear||'未知'}（來源的系列日期，不代替底部年份）`;document.getElementById('detail-evidence').innerHTML=imageUpdateHtml(row)+evidenceHtml(row);document.getElementById('ocr-text').textContent=(imageUpdate(row)?'以下是舊圖的 OCR，並非目前新主圖的辨識結果。\n':'')+(row.printedYear.rawText||'未辨識出文字');document.getElementById('source-link').href=row.sourceUrl;document.getElementById('original-image').href=displayImage(row).localImage;setDialogImage('detail-image',displayImage(row).localImage,row.name+' '+numberText(row));els.detail.showModal();});
 document.getElementById('close-detail').addEventListener('click',()=>els.detail.close());
-els.detail.addEventListener('close',()=>{const button=[...els.results.querySelectorAll('[data-inspect]')].find(el=>el.dataset.inspect===inspectionId);button?.focus();});
-document.addEventListener('error',event=>{const img=event.target;if(img.tagName==='IMG'&&img.closest('article')){img.hidden=true;img.nextElementSibling.hidden=false;}},true);
+els.detail.addEventListener('close',()=>closeImageView(els.detail,'detail-image',inspectionButton));
 // Link only the four reviewed references. A shared illustration alone is insufficient.
 const pendingRefIds=new Map([
   ['pending:question-zh-tw-S10a-033-071-poke-ball','official_tw:6399'],
@@ -229,7 +321,7 @@ const pendingKindLabels={organize:'資料整理中',photo:'待補照片',version
 function pendingCardHtml(row){
   const {caption}=pendingImageMeta(row);
   const alt=pendingImageAlt(row,caption);
-  return `<article class="pending-card" data-id="${esc(row.id)}"><button class="art ${row.localImage?'':'placeholder'}" data-pending="${esc(row.id)}" aria-label="查看 ${esc(alt)} 的待確認事項">${row.localImage?`<img loading="lazy" src="${esc(row.localImage)}" alt="${esc(alt)}"><span class="failed" hidden>圖片未能載入</span>`:'<span>尚待補圖</span>'}</button>${caption?`<p class="reference-caption">${esc(caption)}</p>`:''}<span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode)}${row.number?' · '+esc(row.number):''}</p><p class="variant">${row.kind==='version'?'待查：':''}${esc(row.variant)}</p><span class="pending-tag status-${esc(row.kind)}">${esc(pendingKindLabels[row.kind]||'待確認')}</span><p class="issue">${esc(row.issue)}</p><button class="inspect" data-pending="${esc(row.id)}">查看卡片</button></article>`;
+  return `<article class="pending-card" data-id="${esc(row.id)}"><button class="art ${row.localImage?'':'placeholder'}" data-pending="${esc(row.id)}" aria-label="查看 ${esc(alt)} 的待確認事項">${row.localImage?`<img loading="lazy" src="${esc(row.localImage)}" alt="${esc(alt)}">`:'<span>尚待補圖</span>'}</button>${caption?`<p class="reference-caption">${esc(caption)}</p>`:''}<span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode)}${row.number?' · '+esc(row.number):''}</p><p class="variant">${row.kind==='version'?'待查：':''}${esc(row.variant)}</p><span class="pending-tag status-${esc(row.kind)}">${esc(pendingKindLabels[row.kind]||'待確認')}</span><p class="issue">${esc(row.issue)}</p><button class="inspect" data-pending="${esc(row.id)}">查看卡片</button></article>`;
 }
 function renderPending(){
   const matchesSearch=searchFilter(els.query.value),mode=els.sort.value,host=document.getElementById('pending-results');
@@ -255,21 +347,21 @@ if(pendingDataNode){
     const tab=document.getElementById(name+'-tab');tab.addEventListener('click',()=>changeView(name,true));
     tab.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const target=event.key==='Home'?'catalog':event.key==='End'?'pending':name==='catalog'?'pending':'catalog';changeView(target,true);document.getElementById(target+'-tab').focus();});
   }
-  let pendingInspectionId=null;const dialog=document.getElementById('pending-detail');
+  let pendingButton=null;const dialog=document.getElementById('pending-detail');
   document.getElementById('pending-results').addEventListener('click',event=>{
-    const button=event.target.closest('[data-pending]');if(!button)return;const row=pendingById.get(button.dataset.pending);pendingInspectionId=row.id;
+    const button=event.target.closest('[data-pending]');if(!button)return;const row=pendingById.get(button.dataset.pending);pendingButton=button;
     document.getElementById('pending-title').textContent=row.name;
     document.getElementById('pending-meta').textContent=[languageNames[row.language],row.setCode,row.number,row.variant].filter(Boolean).join(' · ');
     document.getElementById('pending-issue').textContent=row.issue;
     const {caption,note}=pendingImageMeta(row);
     document.getElementById('pending-image-note').textContent=note;
-    const image=document.getElementById('pending-image');image.hidden=!row.localImage;if(row.localImage)image.src=row.localImage;else image.removeAttribute('src');image.alt=row.localImage?pendingImageAlt(row,caption):'';
+    setDialogImage('pending-image',row.localImage,pendingImageAlt(row,caption));
     document.getElementById('pending-observation').textContent=row.observation||row.issue;
     document.getElementById('pending-source').href=row.sourceUrl;
     dialog.querySelector('details').open=false;dialog.showModal();
   });
   document.getElementById('close-pending').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('close',()=>[...document.querySelectorAll('[data-pending]')].find(button=>button.dataset.pending===pendingInspectionId)?.focus());
+  dialog.addEventListener('close',()=>closeImageView(dialog,'pending-image',pendingButton));
   window.addEventListener('hashchange',()=>changeView(location.hash==='#pending'?'pending':'catalog'));
   changeView(location.hash==='#pending'?'pending':'catalog');
 }else render();
