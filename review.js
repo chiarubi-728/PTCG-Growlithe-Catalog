@@ -73,10 +73,76 @@ function cardHtml(row){
   const variant=printLabel(row)||(row.source==='early-reviewed'?(row.editionMark==='absent'?'無初版標記':'版本尚待核對'):'');
   return `<article data-id="${esc(row.id)}"><button class="art" data-inspect="${esc(row.id)}" aria-label="看圖 ${esc(row.name)} ${esc(numberText(row))}"><img loading="lazy" src="${esc(displayImage(row).localImage)}" alt="${esc(row.name)} ${esc(row.setCode)} ${esc(numberText(row))}"><span class="failed" hidden>圖片未能載入</span></button><span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode||row.setName)}</p><p class="number">${esc(numberText(row))}</p>${variant?`<p class="variant">${esc(variant)}</p>`:''}<button class="inspect" data-inspect="${esc(row.id)}">查看卡片</button></article>`;
 }
+// Both views search the same aliases. Keep the original spelling for partial name searches.
+const speciesNames={
+  growlithe:['卡蒂狗','ガーディ','growlithe'],
+  arcanine:['風速狗','ウインディ','arcanine']
+};
+const hisuiNames=['洗翠','ヒスイ','hisuian'];
+const normalizeSearch=value=>String(value??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');
+
+function indexCard(row,pending){
+  const name=normalizeSearch(row.name);
+  const aliases=speciesNames[row.species]??[];
+  const hisuian=hisuiNames.some(form=>name.includes(form));
+  const suffix=name.match(/(?:arcanine|風速狗|ウインディ|ウィンディ) *(v|ex|break|g)(?:$|\[)/)?.[1]??'';
+  const fields=[row.name,row.species,row.setCode,row.number,numberText(row)];
+  aliases.forEach((alias,i)=>{
+    fields.push(alias+suffix);
+    if(hisuian)fields.push(hisuiNames[i]+alias+suffix);
+  });
+  if(pending){
+    fields.push(row.variant,row.issue);
+  }else{
+    const print=printReview(row);
+    fields.push(row.setName,row.artist,row.originalName,printLabel(row),
+      print?.version,print?.wizardsCopyrightText,row.finish,
+      row.editionMark==='absent'?'無初版標記':'',
+      row.source==='early-reviewed'?'早期補查':row.source==='finish-reviewed'?'加工補查':print?'Base Set 版本核對':'');
+  }
+
+  // Compact within a field only. A space between digit runs ("3 2023") must survive.
+  const values=fields.map(normalizeSearch).filter(Boolean);
+  const compact=values.map(value=>value.replace(/(\D) /g,'$1').replace(/ (?=\D)/g,''));
+  // Allow catalog IDs as text, but their internal numbers are not card or set numbers.
+  if(!pending)compact.push(normalizeSearch(row.id));
+  return {
+    values,fields:compact,
+    numbers:new Set(values.flatMap(value=>value.match(/\d+/g)??[])),
+    setCode:normalizeSearch(row.setCode),
+    number:normalizeSearch(row.number)
+  };
+}
+
+const searchIndex=new Map();
+for(const row of catalog.cards)searchIndex.set(row,indexCard(row,false));
+for(const row of pendingCards)searchIndex.set(row,indexCard(row,true));
+
+function searchFilter(query){
+  const text=normalizeSearch(query).replace(/ウィンディ/g,'ウインディ')
+    .replace(/(\d) *\/ *(?=\d)/g,'$1/').replace(/no\. +(?=\d)/g,'no.')
+    .replace(/(arcanine|風速狗|ウインディ) (v|ex|break|g)(?= |$)/g,'$1$2');
+  if(!text)return ()=>true;
+  const tokens=text.split(' ');
+  // Preserve literal prefixes such as "Scarlet & Violet 15" inside a single field.
+  const literalPrefix=/^\D.* \d+$/.test(text);
+  return row=>{
+    const {values,fields,numbers,setCode,number}=searchIndex.get(row);
+    if(literalPrefix&&values.some(value=>value.includes(text)))return true;
+    return tokens.every((token,i)=>{
+      // "2 059" can match SV2 but not 2023. Allow a partial card number after its set code.
+      if(tokens.length>1&&/^\d+$/.test(token)){
+        return numbers.has(token)||(tokens[i-1]===setCode&&number.startsWith(token));
+      }
+      return fields.some(field=>field.includes(token));
+    });
+  };
+}
+
 function render(){
   if(activeView==='pending')return renderPending();
-  const q=els.query.value.trim().toLowerCase(),mode=els.sort.value;
-  const cards=catalog.cards.filter(row=>(els.scope.value==='all'||(els.scope.value==='teaching'?!!teachingReview(row):els.scope.value==='base-prints'?!!printReview(row):els.scope.value==='era-finishes'?catalog.eraFinishIntegration.adopted.some(r=>r.id===row.id):scopeFor(row)===els.scope.value))&&(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&(els['year-status'].value==='all'||row.printedYear.status===els['year-status'].value)&&[row.name,row.species,row.species==='growlithe'?'卡蒂狗':'風速狗',/Hisuian|ヒスイ|洗翠/.test(row.name)?'洗翠':'',row.setName,row.setCode,row.number,row.artist,row.id,row.originalName,printLabel(row),printReview(row)?.version,printReview(row)?.wizardsCopyrightText,row.finish,row.editionMark==='absent'?'無初版標記':'',row.source==='early-reviewed'?'早期補查':row.source==='finish-reviewed'?'加工補查':printReview(row)?'Base Set 版本核對':''].join(' ').toLowerCase().includes(q))
+  const matchesSearch=searchFilter(els.query.value),mode=els.sort.value;
+  const cards=catalog.cards.filter(row=>(els.scope.value==='all'||(els.scope.value==='teaching'?!!teachingReview(row):els.scope.value==='base-prints'?!!printReview(row):els.scope.value==='era-finishes'?catalog.eraFinishIntegration.adopted.some(r=>r.id===row.id):scopeFor(row)===els.scope.value))&&(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&(els['year-status'].value==='all'||row.printedYear.status===els['year-status'].value)&&matchesSearch(row))
     .filter(matchesFinish);
   const groups=new Map();for(const row of cards){if(!groups.has(row.artworkGroupId))groups.set(row.artworkGroupId,[]);groups.get(row.artworkGroupId).push(row);}
   if(mode==='artwork'){
@@ -104,8 +170,8 @@ function pendingCardHtml(row){
   return `<article class="pending-card" data-id="${esc(row.id)}"><button class="art ${row.localImage?'':'placeholder'}" data-pending="${esc(row.id)}" aria-label="查看 ${esc(row.name)} 的待確認事項">${row.localImage?`<img loading="lazy" src="${esc(row.localImage)}" alt="${esc(row.name)} ${esc(row.variant)}${caption?'（'+caption+'）':''}"><span class="failed" hidden>圖片未能載入</span>`:'<span>尚待補圖</span>'}</button>${caption?`<p class="reference-caption">${caption}</p>`:''}<span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode)}${row.number?' · '+esc(row.number):''}</p><p class="variant">${esc(row.variant)}</p><span class="pending-tag status-${row.kind}">${pendingKindLabels[row.kind]}</span><p class="issue">${esc(row.issue)}</p><button class="inspect" data-pending="${esc(row.id)}">查看卡片</button></article>`;
 }
 function renderPending(){
-  const q=els.query.value.trim().toLowerCase(),mode=els.sort.value,host=document.getElementById('pending-results');
-  const cards=pendingCards.filter(row=>(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&[row.name,row.species,row.species==='growlithe'?'卡蒂狗':'風速狗',row.setCode,row.number,row.variant,row.issue].join(' ').toLowerCase().includes(q));
+  const matchesSearch=searchFilter(els.query.value),mode=els.sort.value,host=document.getElementById('pending-results');
+  const cards=pendingCards.filter(row=>(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&matchesSearch(row));
   if(mode==='artwork'){
     const groups=new Map();for(const row of cards){const key=row.artworkGroupId||row.id;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
     host.className='grid flat';host.innerHTML=[...groups].sort(([,a],[,b])=>Number(a[0].kind==='scope')-Number(b[0].kind==='scope')||Number(a[0].species==='arcanine')-Number(b[0].species==='arcanine')||bySet(a[0],b[0])).flatMap(([,rows])=>rows.sort(bySet)).map(pendingCardHtml).join('');
