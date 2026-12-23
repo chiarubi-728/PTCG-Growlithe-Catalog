@@ -41,11 +41,16 @@ function imageUpdateHtml(row){
 }
 const printReview=row=>row.source==='print-reviewed'?row:catalog.printIntegration?.existingAnnotations?.[row.id];
 const printLabel=row=>teachingReview(row)?.label||row.printLabel||printReview(row)?.printLabel||modernReview(row)?.label||baseFinishReview(row)?.printLabel||'';
+function variantStatusText(row){
+  const label=printLabel(row);
+  if(row.source!=='variant-reviewed'||!row.stamp||row.finish!=='unreviewed')return label;
+  return [label,'印章已確認，閃面待核'].filter(Boolean).join(' · ');
+}
 const scopeFor=row=>row.source==='early-reviewed'?'early':['finish-reviewed','variant-reviewed'].includes(row.source)?'finishes':row.source==='print-reviewed'?'base-prints':'original';
 function evidenceHtml(row){
   const teaching=teachingReview(row);
   if(teaching)return `<h3>教學卡核對</h3><p>${esc(teaching.observation)}</p><p>${esc(teaching.rulesNote)}</p><p>來源目錄序號：${esc(teaching.sourceCatalogNumber)}。${esc(teaching.numberPolicy)}</p><p>這張卡早已收錄，本次補標示並更正重複待辦，沒有新增相同卡片。</p><p>核對日期：${esc(teaching.reviewDate)}</p>`;
-  if(row.source==='variant-reviewed')return `<h3>版本與核對記錄</h3><p>${esc(row.printLabel)}</p><p>${esc(row.notes)}</p><p>${esc(row.remaining)}</p><p>${esc(row.imageQuality.notes)}</p><p>同卡號既有版本：${esc(row.provenance.referenceId)}；分開收錄，不覆蓋原圖。</p><p>匯入：${esc(row.provenance.importedAt)}；系列發售日沿用原卡資料，不當作本版本發售日。</p><p><a href="${esc(byId.get(row.provenance.referenceId).localImage)}" target="_blank" rel="noopener">開啟既有版本對照圖 ↗</a></p>`;
+  if(row.source==='variant-reviewed')return `<h3>版本與核對記錄</h3><p>${esc(variantStatusText(row))}</p><p>${esc(row.notes)}</p><p>${esc(row.remaining)}</p><p>${esc(row.imageQuality.notes)}</p><p>同卡號既有版本：${esc(row.provenance.referenceId)}；分開收錄，不覆蓋原圖。</p><p>匯入：${esc(row.provenance.importedAt)}；系列發售日沿用原卡資料，不當作本版本發售日。</p><p><a href="${esc(byId.get(row.provenance.referenceId).localImage)}" target="_blank" rel="noopener">開啟既有版本對照圖 ↗</a></p>`;
   const m=modernReview(row);
   if(m)return `<h3>現代加工核對</h3><p>${esc(m.label)} · ${esc(m.observation)}</p><p>判讀綁定本張來源圖，核對日期 ${esc(m.reviewDate)}；只補標示，未新增卡片。其他加工是否存在仍需個別查證。</p><p>圖片SHA-256：${esc(m.imageSha256)}</p>`;
   const p=printReview(row);
@@ -70,7 +75,7 @@ function compareRows(a,b,mode){
 function baselineYearText(row){const y=row.printedYear;if(y.status==='confirmed')return `底部年份：${y.confirmedYear??y.confirmedYears.join('／')}（已目視確認${y.confirmedYear==null?'，多年份':''}）`;if(y.status==='ocr-candidate')return `底部年份：${y.years.join('／')}（OCR 待確認${y.years.length>1?'，多年份':''}）`;return row.source==='print-reviewed'?'完整底部年份：待核對（已辨讀 Wizards 字段）':'底部年份：尚未讀出';}
 function yearText(row){return baselineYearText(row)+(imageUpdate(row)?'〔舊圖紀錄；新圖年份尚未回填〕':'');}
 function cardHtml(row){
-  const variant=printLabel(row)||(row.source==='early-reviewed'?(row.editionMark==='absent'?'無初版標記':'版本尚待核對'):'');
+  const variant=variantStatusText(row)||(row.source==='early-reviewed'?(row.editionMark==='absent'?'無初版標記':'版本尚待核對'):'');
   return `<article data-id="${esc(row.id)}"><button class="art" data-inspect="${esc(row.id)}" aria-label="看圖 ${esc(row.name)} ${esc(numberText(row))}"><img loading="lazy" src="${esc(displayImage(row).localImage)}" alt="${esc(row.name)} ${esc(row.setCode)} ${esc(numberText(row))}"><span class="failed" hidden>圖片未能載入</span></button><span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode||row.setName)}</p><p class="number">${esc(numberText(row))}</p>${variant?`<p class="variant">${esc(variant)}</p>`:''}<button class="inspect" data-inspect="${esc(row.id)}">查看卡片</button></article>`;
 }
 // Both views search the same aliases. Keep the original spelling for partial name searches.
@@ -147,7 +152,23 @@ function render(){
   const groups=new Map();for(const row of cards){if(!groups.has(row.artworkGroupId))groups.set(row.artworkGroupId,[]);groups.get(row.artworkGroupId).push(row);}
   if(mode==='artwork'){
     const sorted=[...groups].sort(([,a],[,b])=>(a[0].species==='growlithe'?0:1)-(b[0].species==='growlithe'?0:1)||bySet([...a].sort(bySet)[0],[...b].sort(bySet)[0]));
-    els.results.className='';els.results.innerHTML=sorted.map(([id,rows])=>{const group=groupById.get(id);return `<section class="group" data-group="${esc(id)}"><header class="group-head"><div><h2>${esc(teachingReview(rows[0])?(rows[0].species==='growlithe'?'卡蒂狗':'風速狗')+' · My First Battle 教學卡':group.label)}</h2><p>${group.members.length>1?'同一張插畫的不同語言與版本':''}</p></div><span>${rows.length} 張</span></header><div class="grid">${rows.sort(bySet).map(cardHtml).join('')}</div></section>`;}).join('');
+    els.results.className='';
+    els.results.innerHTML=sorted.map(([id,rows])=>{
+      const group=groupById.get(id),total=group.members.length;
+      // Artwork descriptions are shared. A set or card number identifies one member only.
+      const representative=total>1&&group.members.some(memberId=>{
+        const card=byId.get(memberId);
+        return (card?.number&&group.label.endsWith(' '+card.number))||
+          (card?.setName&&group.label.endsWith(' · '+card.setName));
+      });
+      const title=teachingReview(rows[0])
+        ?(rows[0].species==='growlithe'?'卡蒂狗':'風速狗')+' · My First Battle 教學卡'
+        :group.label+(representative?'（代表版本）':'');
+      return `<section class="group" data-group="${esc(id)}"><header class="group-head">
+        <div><h2>${esc(title)}</h2>${total>1?'<p>同一張插畫的不同語言與版本</p>':''}</div>
+        <span>符合 ${rows.length} 張／同圖共 ${total} 張</span>
+      </header><div class="grid">${rows.sort(bySet).map(cardHtml).join('')}</div></section>`;
+    }).join('');
   }else{els.results.className='grid flat';els.results.innerHTML=cards.sort((a,b)=>compareRows(a,b,mode)).map(cardHtml).join('');}
   els.count.textContent=`找到 ${cards.length} 張卡片`;
   els.empty.hidden=cards.length!==0;
@@ -160,14 +181,55 @@ document.getElementById('reset').addEventListener('click',()=>{els.sort.value='a
 let inspectionId=null;
 function drawBottom(){const img=els['detail-image'];if(!img.naturalWidth)return;const canvas=els['bottom-crop'],ctx=canvas.getContext('2d');const y=Math.floor(img.naturalHeight*.82),h=img.naturalHeight-y;canvas.width=img.naturalWidth*3;canvas.height=h*3;ctx.drawImage(img,0,y,img.naturalWidth,h,0,0,canvas.width,canvas.height);}
 els['detail-image'].addEventListener('load',drawBottom);
-els.results.addEventListener('click',event=>{const button=event.target.closest('[data-inspect]');if(!button)return;const row=byId.get(button.dataset.inspect);inspectionId=row.id;document.getElementById('detail-records').open=false;document.getElementById('detail-title').textContent=row.name;document.getElementById('detail-meta').textContent=`${languageNames[row.language]} · ${row.setCode||row.setName} · ${numberText(row)}${printLabel(row)?' · '+printLabel(row):''}`;document.getElementById('detail-year').textContent=yearText(row);document.getElementById('detail-release').textContent=`系列發售年：${row.releaseYear||'未知'}（來源的系列日期，不代替底部年份）`;document.getElementById('detail-evidence').innerHTML=imageUpdateHtml(row)+evidenceHtml(row);document.getElementById('ocr-text').textContent=(imageUpdate(row)?'以下是舊圖的 OCR，並非目前新主圖的辨識結果。\n':'')+(row.printedYear.rawText||'未辨識出文字');document.getElementById('source-link').href=row.sourceUrl;document.getElementById('original-image').href=displayImage(row).localImage;els['bottom-crop'].getContext('2d').clearRect(0,0,els['bottom-crop'].width,els['bottom-crop'].height);els['detail-image'].src=displayImage(row).localImage;els['detail-image'].alt=row.name+' '+numberText(row);els.detail.showModal();if(els['detail-image'].complete)drawBottom();});
+els.results.addEventListener('click',event=>{const button=event.target.closest('[data-inspect]');if(!button)return;const row=byId.get(button.dataset.inspect);inspectionId=row.id;document.getElementById('detail-records').open=false;document.getElementById('detail-title').textContent=row.name;document.getElementById('detail-meta').textContent=[languageNames[row.language],row.setCode||row.setName,numberText(row),variantStatusText(row)].filter(Boolean).join(' · ');document.getElementById('detail-year').textContent=yearText(row);document.getElementById('detail-release').textContent=`系列發售年：${row.releaseYear||'未知'}（來源的系列日期，不代替底部年份）`;document.getElementById('detail-evidence').innerHTML=imageUpdateHtml(row)+evidenceHtml(row);document.getElementById('ocr-text').textContent=(imageUpdate(row)?'以下是舊圖的 OCR，並非目前新主圖的辨識結果。\n':'')+(row.printedYear.rawText||'未辨識出文字');document.getElementById('source-link').href=row.sourceUrl;document.getElementById('original-image').href=displayImage(row).localImage;els['bottom-crop'].getContext('2d').clearRect(0,0,els['bottom-crop'].width,els['bottom-crop'].height);els['detail-image'].src=displayImage(row).localImage;els['detail-image'].alt=row.name+' '+numberText(row);els.detail.showModal();if(els['detail-image'].complete)drawBottom();});
 document.getElementById('close-detail').addEventListener('click',()=>els.detail.close());
 els.detail.addEventListener('close',()=>{const button=[...els.results.querySelectorAll('[data-inspect]')].find(el=>el.dataset.inspect===inspectionId);button?.focus();});
 document.addEventListener('error',event=>{const img=event.target;if(img.tagName==='IMG'&&img.closest('article')){img.hidden=true;img.nextElementSibling.hidden=false;}},true);
+// Link only the four reviewed references. A shared illustration alone is insufficient.
+const pendingRefIds=new Map([
+  ['pending:question-zh-tw-S10a-033-071-poke-ball','official_tw:6399'],
+  ['pending:question-ja-S10a-033-071-poke-ball','official_ja:41552'],
+  ['pending:question-ja-S12a-070-172-textured-mirror','official_ja:42331'],
+  ['pending:question-zh-tw-S12a-070-172-textured-mirror','official_tw:7294']
+]);
+
+function verifiedReference(row){
+  const ref=byId.get(pendingRefIds.get(row.id));
+  if(!ref||!row.referenceOnly||ref.language!==row.language||ref.setCode!==row.setCode||
+     ref.number!==row.number||ref.sourceUrl!==row.sourceUrl||ref.localImage!==row.localImage||
+     displayImage(ref).localImage!==row.localImage)return null;
+  const review=modernReview(ref);
+  if(review?.finish!=='standard-holo'||!review.label||review.sourceUrl!==ref.sourceUrl||
+     !/^[a-f0-9]{64}$/.test(row.imageSha256)||row.imageSha256!==ref.imageVerification?.sha256||
+     row.imageSha256!==review.imageSha256)return null;
+  return review;
+}
+
+function pendingImageMeta(row){
+  const status=row.kind==='version'?'待查版本是否存在、閃面種類均待核。':'';
+  if(!row.localImage)return {caption:'',note:'目前尚未取得可用卡圖。'+status};
+  if(row.kind==='version'){
+    const review=verifiedReference(row);
+    if(review){
+      const caption=review.label+'參考圖';
+      return {caption,note:`下圖是${caption}，取自已收錄的官方卡圖，非該待查版本。${status}`};
+    }
+    return {caption:'既有版本參考圖',note:'既有版本參考圖，是否為該版本實圖待核。'+status};
+  }
+  if(row.referenceOnly)return {caption:'來源示意圖',note:'這張是來源示意圖，是否為該版本實圖待核，仍需能確認加工的實卡照片。'};
+  if(!['photo','organize'].includes(row.kind))return {caption:'參考圖',note:'是否為該版本實圖待核。'};
+  return {caption:'',note:''};
+}
+
+function pendingImageAlt(row,caption){
+  return caption?`${row.name} · ${caption}（待查：${row.variant}）`:`${row.name} ${row.variant}`;
+}
+
 const pendingKindLabels={organize:'資料整理中',photo:'待補照片',version:'版本待確認',scope:'收錄範圍待確認'};
 function pendingCardHtml(row){
-  const caption=row.kind==='version'?'一般版參考圖':row.referenceOnly?'來源示意圖':'';
-  return `<article class="pending-card" data-id="${esc(row.id)}"><button class="art ${row.localImage?'':'placeholder'}" data-pending="${esc(row.id)}" aria-label="查看 ${esc(row.name)} 的待確認事項">${row.localImage?`<img loading="lazy" src="${esc(row.localImage)}" alt="${esc(row.name)} ${esc(row.variant)}${caption?'（'+caption+'）':''}"><span class="failed" hidden>圖片未能載入</span>`:'<span>尚待補圖</span>'}</button>${caption?`<p class="reference-caption">${caption}</p>`:''}<span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode)}${row.number?' · '+esc(row.number):''}</p><p class="variant">${esc(row.variant)}</p><span class="pending-tag status-${row.kind}">${pendingKindLabels[row.kind]}</span><p class="issue">${esc(row.issue)}</p><button class="inspect" data-pending="${esc(row.id)}">查看卡片</button></article>`;
+  const {caption}=pendingImageMeta(row);
+  const alt=pendingImageAlt(row,caption);
+  return `<article class="pending-card" data-id="${esc(row.id)}"><button class="art ${row.localImage?'':'placeholder'}" data-pending="${esc(row.id)}" aria-label="查看 ${esc(alt)} 的待確認事項">${row.localImage?`<img loading="lazy" src="${esc(row.localImage)}" alt="${esc(alt)}"><span class="failed" hidden>圖片未能載入</span>`:'<span>尚待補圖</span>'}</button>${caption?`<p class="reference-caption">${esc(caption)}</p>`:''}<span class="badge ${esc(row.language)}">${languageNames[row.language]}</span><h3>${esc(row.name)}</h3><p class="set">${esc(row.setCode)}${row.number?' · '+esc(row.number):''}</p><p class="variant">${row.kind==='version'?'待查：':''}${esc(row.variant)}</p><span class="pending-tag status-${esc(row.kind)}">${esc(pendingKindLabels[row.kind]||'待確認')}</span><p class="issue">${esc(row.issue)}</p><button class="inspect" data-pending="${esc(row.id)}">查看卡片</button></article>`;
 }
 function renderPending(){
   const matchesSearch=searchFilter(els.query.value),mode=els.sort.value,host=document.getElementById('pending-results');
@@ -199,8 +261,9 @@ if(pendingDataNode){
     document.getElementById('pending-title').textContent=row.name;
     document.getElementById('pending-meta').textContent=[languageNames[row.language],row.setCode,row.number,row.variant].filter(Boolean).join(' · ');
     document.getElementById('pending-issue').textContent=row.issue;
-    document.getElementById('pending-image-note').textContent=row.kind==='version'?'下圖是已收錄的一般版，只供辨認卡片；待查加工尚未取得可靠圖證。':row.referenceOnly?'這張是來源示意圖，仍需能確認加工的實卡照片。':!row.localImage?'目前尚未取得可用卡圖。':'';
-    const image=document.getElementById('pending-image');image.hidden=!row.localImage;if(row.localImage)image.src=row.localImage;else image.removeAttribute('src');image.alt=row.name+' '+row.variant;
+    const {caption,note}=pendingImageMeta(row);
+    document.getElementById('pending-image-note').textContent=note;
+    const image=document.getElementById('pending-image');image.hidden=!row.localImage;if(row.localImage)image.src=row.localImage;else image.removeAttribute('src');image.alt=row.localImage?pendingImageAlt(row,caption):'';
     document.getElementById('pending-observation').textContent=row.observation||row.issue;
     document.getElementById('pending-source').href=row.sourceUrl;
     dialog.querySelector('details').open=false;dialog.showModal();
