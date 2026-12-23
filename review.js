@@ -11,7 +11,21 @@ const modernFinishNode=document.querySelector('#modern-finish-data');
 const modernFinishData=modernFinishNode?JSON.parse(modernFinishNode.textContent):{annotations:{}};
 const modernReview=row=>modernFinishData.annotations[row.id];
 const modernFilter=document.getElementById('modern-finish');
-function modernMatches(row){const value=modernFilter?.value||'all',review=modernReview(row),finish=review?.finish||(row.source==='variant-reviewed'?(row.stamp?'stamped':row.finish):null);return value==='all'||(value==='reviewed'?!!finish:value==='unreviewed'?!finish:finish===value);}
+const baseFinishReview=row=>catalog.eraFinishIntegration?.baseFinishes?.[row.id]??catalog.finishIntegration?.baseFinishes?.[row.id];
+function matchesFinish(row){
+  const value=modernFilter?.value||'all';
+  if(value==='all')return true;
+
+  const variant=row.source==='variant-reviewed'||row.source==='finish-reviewed';
+  const finish=modernReview(row)?.finish??baseFinishReview(row)?.finish??(variant?row.finish:null);
+  // A stamp is independent of the foil pattern. An unknown foil alone is not a review.
+  const pattern=finish==='reverse-holo-stamped'?'reverse-holo':finish;
+  const stamped=finish==='reverse-holo-stamped'||(variant&&!!row.stamp);
+  const reviewed=stamped||Boolean(pattern&&pattern!=='unreviewed');
+  if(value==='reviewed')return reviewed;
+  if(value==='unreviewed')return !reviewed;
+  return value==='stamped'?stamped:pattern===value;
+}
 const collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
 const languageNames={ja:'日文','zh-tw':'繁中',en:'英文','zh-hans':'簡中'};
 const sourceNames={official_ja:'日本官方',official_tw:'繁中官方',tcgcollector:'TCG Collector','early-reviewed':'早期卡面核對','finish-reviewed':'加工卡面核對','print-reviewed':'印刷版本核對','variant-reviewed':'版本卡面核對'};
@@ -26,7 +40,7 @@ function imageUpdateHtml(row){
   return `<section class="image-update"><h3>主圖已更新 · ${esc(u.provenance.importedAt)}</h3><p>${esc(u.notes)}</p><p>目前主圖：${u.imageVerification.width}×${u.imageVerification.height} · <a href="${esc(u.sourceUrl)}" target="_blank" rel="noopener noreferrer">新圖來源 ↗</a></p><p>${esc(u.yearPolicy)}</p><details class="updated-history"><summary>圖片更新記錄 · 舊圖保留</summary>${u.imageHistory.map(old=>`<p><a href="${esc(old.localImage)}" target="_blank" rel="noopener">舊圖 ${old.imageVerification.width}×${old.imageVerification.height} ↗</a> · <a href="${esc(old.sourceUrl)}" target="_blank" rel="noopener noreferrer">舊圖來源 ↗</a></p>`).join('')}</details></section>`;
 }
 const printReview=row=>row.source==='print-reviewed'?row:catalog.printIntegration?.existingAnnotations?.[row.id];
-const printLabel=row=>teachingReview(row)?.label||row.printLabel||printReview(row)?.printLabel||modernReview(row)?.label||catalog.eraFinishIntegration?.baseFinishes[row.id]?.printLabel||catalog.finishIntegration?.baseFinishes[row.id]?.printLabel||'';
+const printLabel=row=>teachingReview(row)?.label||row.printLabel||printReview(row)?.printLabel||modernReview(row)?.label||baseFinishReview(row)?.printLabel||'';
 const scopeFor=row=>row.source==='early-reviewed'?'early':['finish-reviewed','variant-reviewed'].includes(row.source)?'finishes':row.source==='print-reviewed'?'base-prints':'original';
 function evidenceHtml(row){
   const teaching=teachingReview(row);
@@ -62,8 +76,8 @@ function cardHtml(row){
 function render(){
   if(activeView==='pending')return renderPending();
   const q=els.query.value.trim().toLowerCase(),mode=els.sort.value;
-  const cards=catalog.cards.filter(row=>(els.scope.value==='all'||(els.scope.value==='teaching'?!!teachingReview(row):els.scope.value==='base-prints'?!!printReview(row):els.scope.value==='era-finishes'?catalog.eraFinishIntegration.adopted.some(r=>r.id===row.id):scopeFor(row)===els.scope.value))&&(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&(els['year-status'].value==='all'||row.printedYear.status===els['year-status'].value)&&[row.name,row.species,row.species==='growlithe'?'卡蒂狗':'風速狗',/Hisuian|ヒスイ|洗翠/.test(row.name)?'洗翠':'',row.setName,row.setCode,row.number,row.artist,row.id,row.originalName,printLabel(row),printReview(row)?.version,printReview(row)?.wizardsCopyrightText,row.finish,row.editionMark==='absent'?'無初版標記':'',row.source==='early-reviewed'?'早期補查':row.source==='finish-reviewed'?'加工補查':printReview(row)?'Base Set 版本核對':''].join(' ').toLowerCase().includes(q));
-  for(let i=cards.length-1;i>=0;i--)if(!modernMatches(cards[i]))cards.splice(i,1);
+  const cards=catalog.cards.filter(row=>(els.scope.value==='all'||(els.scope.value==='teaching'?!!teachingReview(row):els.scope.value==='base-prints'?!!printReview(row):els.scope.value==='era-finishes'?catalog.eraFinishIntegration.adopted.some(r=>r.id===row.id):scopeFor(row)===els.scope.value))&&(els.language.value==='all'||row.language===els.language.value)&&(els.species.value==='all'||row.species===els.species.value)&&(els['year-status'].value==='all'||row.printedYear.status===els['year-status'].value)&&[row.name,row.species,row.species==='growlithe'?'卡蒂狗':'風速狗',/Hisuian|ヒスイ|洗翠/.test(row.name)?'洗翠':'',row.setName,row.setCode,row.number,row.artist,row.id,row.originalName,printLabel(row),printReview(row)?.version,printReview(row)?.wizardsCopyrightText,row.finish,row.editionMark==='absent'?'無初版標記':'',row.source==='early-reviewed'?'早期補查':row.source==='finish-reviewed'?'加工補查':printReview(row)?'Base Set 版本核對':''].join(' ').toLowerCase().includes(q))
+    .filter(matchesFinish);
   const groups=new Map();for(const row of cards){if(!groups.has(row.artworkGroupId))groups.set(row.artworkGroupId,[]);groups.get(row.artworkGroupId).push(row);}
   if(mode==='artwork'){
     const sorted=[...groups].sort(([,a],[,b])=>(a[0].species==='growlithe'?0:1)-(b[0].species==='growlithe'?0:1)||bySet([...a].sort(bySet)[0],[...b].sort(bySet)[0]));
