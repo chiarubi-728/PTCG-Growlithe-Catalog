@@ -15,3 +15,14 @@
 目前清單仍可能缺少其他實體版本，排除 Pokémon TCG Pocket。不同語言、卡號和加工各自保留；相同插畫不代表同一個版本。待確認卡片尚未併入圖鑑，參考圖或來源示意圖不能當成該加工的實圖。
 
 下載網頁與 images 資料夾，保持相對位置即可離線使用。卡圖和相關內容屬各自權利人，本頁為非官方圖鑑，不含個人收藏、照片或收藏 App 的資料。
+
+## 客串補查（2026-12-24）
+
+新增 5 組、11 張已核對卡片資料（僅來源，未收圖或確認加工）。其中雙尾怪手是洗翠卡蒂狗雕像，與本體區分。未核實的語言版本不補數。
+
+另有四組尚不足以收錄：
+
+- [Ouch! At the Pokémon Mansion](https://bulbapedia.bulbagarden.net/wiki/Ouch!_At_the_Pok%C3%A9mon_Mansion_(Vending_S3))：非對戰用牌組清單，列名不等於入鏡，仍待確認插畫與收錄範圍。
+- [Battle Road No.1 / No.2 / No.3](https://pokecameos.com/family/growlithe-line)：年代、版面、性別及實際獎卡可能不同；[No.1 實物拍賣紀錄](https://comics.ha.com/itm/memorabilia/trading-cards/pokemon-world-championships-no-1-trainer-promo-rare-trading-card-pokemon-2002-/a/7242-92237.s) 不等於其他版式已證實。三組皆保留候選，不計入正式數字。
+
+原有 14 項待確認保留；其中 LOR 084、HS 1、TWM 100 補充文件或資料庫來源，實物印刷加工仍待核。
