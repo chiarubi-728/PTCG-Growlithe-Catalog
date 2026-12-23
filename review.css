@@ -15,3 +15,21 @@ dialog .failed{min-height:150px;margin:12px 0}
 .retry-image{font-weight:600;color:#704117;background:#fff;border:1px solid #bd936a;border-radius:7px;min-height:44px;padding:6px 12px;max-width:100%}
 .retry-image[aria-disabled="true"]{cursor:wait;opacity:.7}
 @media(max-width:650px){article>.failed{height:225px}}
+.source-card{display:flex;flex-direction:column;align-items:flex-start;overflow-wrap:anywhere}
+.source-card .badge{margin:0 0 4px}
+.source-card .inspect{margin-top:auto;min-height:44px}
+.source-card .number{font-size:14px}
+.source-card .variant{margin:0 0 12px}
+.source-note{color:#705839;background:#f7f1e7;padding:10px 12px;border-radius:8px;margin:12px 0 16px;font-size:13px;width:100%}
+.feature{color:#71441e;font-size:14px;font-weight:650}
+#source-detail{max-width:540px;overflow-wrap:anywhere}
+#source-detail ul{list-style:none;padding:0;margin:0 0 12px}
+#source-detail a{display:block;padding:10px 0;border-bottom:1px solid #e9ded1}
+.close-source{position:absolute;right:14px;top:14px;border:0;background:#eee4d6;border-radius:50%;width:32px;height:32px}
+@media(max-width:520px){
+  .view-tabs{width:100%;gap:2px;padding:4px}
+  .view-tabs button{flex:1;white-space:nowrap;padding:8px 2px;font-size:14px}
+  .view-tabs span{margin-left:3px}
+  .source-card .number,.source-card .feature{font-size:12px}
+  .source-card .source-note{font-size:12px;padding:8px}
+}
